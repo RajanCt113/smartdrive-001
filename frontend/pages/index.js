@@ -1,75 +1,137 @@
-import useSWR from 'swr'
-import { useState } from 'react'
-import DuplicateList from '../components/DuplicateList'
+import { useState, useCallback, useEffect } from "react";
+import useSWR from "swr";
+import { useRouter } from "next/router";
+import DuplicateList from "../components/DuplicateList";
 
-const fetcher = (url) => fetch(url).then((r) => r.json())
+const API_BASE_URL = "http://localhost:8000";
+const fetcher = (url) => fetch(url).then((r) => r.json());
 
 export default function Home() {
-  const { data, mutate } = useSWR('/api/scan', fetcher)
-  const [selected, setSelected] = useState([])
-  const [email, setEmail] = useState('')
+  const router = useRouter();
+  const { data, mutate } = useSWR("/api/scan", fetcher, {
+    revalidateOnFocus: false,
+    revalidateOnReconnect: false
+  });
+  const [selected, setSelected] = useState([]);
+  const [isLoading, setIsLoading] = useState(false);
 
-  const scan = async () => {
-    const res = await fetch('http://localhost:8000/scan')
-    const json = await res.json()
-    mutate(json, false)
-  }
+  // Memoize functions to prevent unnecessary re-renders
+  const scan = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/scan`);
+      const json = await res.json();
+      mutate(json, false);
+    } catch (error) {
+      console.error("Scan failed:", error);
+      alert("Failed to scan drive. Please try again.");
+    } finally {
+      setIsLoading(false);
+    }
+  }, [mutate]);
 
-  const deleteSelected = async () => {
+  const deleteSelected = useCallback(async () => {
     if (!selected.length) {
-      alert('Select at least one file to delete')
-      return
+      alert("Select at least one file to delete");
+      return;
     }
 
-    await fetch('http://localhost:8000/delete', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ file_ids: selected, notify_email: email || null }),
-    })
-    alert('Delete request sent')
-    setSelected([])
-    scan()
-  }
+    const email = prompt("Enter your email to receive notification:");
+    if (email === null) return; // User cancelled
 
-  const groups = data ? Object.values(data.duplicate_groups || {}) : []
+    try {
+      const res = await fetch(`${API_BASE_URL}/delete`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          file_ids: selected,
+          email: email || "",
+        }),
+      });
+
+      const json = await res.json();
+      alert(json.success 
+        ? "Files deleted. Email notification will be sent." 
+        : "Delete complete, but email could not be sent."
+      );
+
+      setSelected([]);
+      await scan(); // Refresh the list after deletion
+    } catch (error) {
+      console.error("Delete failed:", error);
+      alert("Failed to delete files. Please try again.");
+    }
+  }, [selected, scan]);
+
+  const logout = useCallback(async () => {
+    try {
+      await fetch(`${API_BASE_URL}/logout`, { method: "POST" });
+      setSelected([]);
+      router.push("/");
+    } catch (error) {
+      console.error("Logout failed:", error);
+    }
+  }, [router]);
+
+  // Initial data load
+  useEffect(() => {
+    scan();
+  }, [scan]);
+
+  const groups = data?.duplicate_groups ? Object.values(data.duplicate_groups) : [];
 
   return (
     <div className="sd-root">
       <div className="sd-card">
         <div className="sd-header">
           <div>
-            <div className="sd-title">SmartDrive Duplicate Cleaner</div>
-            <div className="sd-subtitle">
-              Scan your Google Drive for exact duplicate files and clean them up safely.
-            </div>
+            <h1 className="sd-title">SmartDrive Duplicate Cleaner</h1>
+            <p className="sd-subtitle">
+              Scan your Google Drive for exact duplicate files and clean them safely.
+            </p>
           </div>
-          <button className="sd-primary-btn" onClick={scan}>
-            Scan Drive
-          </button>
+          <div className="sd-actions">
+            <button 
+              className="sd-primary-btn" 
+              onClick={scan}
+              disabled={isLoading}
+            >
+              {isLoading ? "Scanning..." : "Scan Drive"}
+            </button>
+            <button className="sd-primary-btn" onClick={logout}>
+              Logout / Switch Account
+            </button>
+          </div>
         </div>
 
         <div className="sd-groups">
-          {groups.length ? (
-            <DuplicateList groups={groups} selected={selected} setSelected={setSelected} />
+          {isLoading ? (
+            <div className="sd-loading">Scanning your drive for duplicates...</div>
+          ) : groups.length ? (
+            <DuplicateList
+              groups={groups}
+              selected={selected}
+              setSelected={setSelected}
+            />
           ) : (
             <div className="sd-empty-state">
-              No duplicate groups yet. Click <strong>Scan Drive</strong> to analyze your files.
+              No duplicate groups found. Click <strong>Scan Drive</strong> to analyze your files.
             </div>
           )}
         </div>
 
-        <div className="sd-controls">
-          <input
-            className="sd-input"
-            placeholder="Notification email (optional)"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-          <button className="sd-danger-btn" onClick={deleteSelected}>
-            Delete Selected
-          </button>
-        </div>
+        {groups.length > 0 && (
+          <div className="sd-controls">
+            <button 
+              className="sd-danger-btn" 
+              onClick={deleteSelected}
+              disabled={selected.length === 0 || isLoading}
+            >
+              Delete Selected {selected.length > 0 ? `(${selected.length})` : ''}
+            </button>
+          </div>
+        )}
       </div>
     </div>
-  )
+  );
 }
