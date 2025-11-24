@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.env
+.smartdrive-env
+backend/.venv/
+frontend/.next/
+node_modules/
+backend/token.json
+backend/credentials.json
+backend/logs/
