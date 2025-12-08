@@ -27,3 +27,8 @@ Web-based Google Drive duplicate cleaner.
    ```
 
 3. Open http://localhost:3000 in your browser.
+
+<!-- 
+$env:SMARTDRIVE_SMTP_USER = "rajanoffical113@gmail.com"
+$env:SMARTDRIVE_SMTP_PASS = "sryd siyr qlos sqea" -->
+
